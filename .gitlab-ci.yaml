@@ -1,0 +1,63 @@
+stages:
+  - terraform
+  - build
+  - deploy
+  - destroy
+
+variables:
+  TF_ROOT: "terraform"
+  HELM_CHART: "helm/flask-chart"
+  DOCKER_IMAGE: "sthammond/flask-app"
+  AWS_REGION: "us-east-1"
+
+# -----------------------------
+# Terraform Init/Plan/Apply
+# -----------------------------
+terraform_apply:
+  stage: terraform
+  image: hashicorp/terraform:1.7.0
+  script:
+    - cd $TF_ROOT
+    - terraform init
+    - terraform plan -out=tfplan
+    - terraform apply -auto-approve tfplan
+  artifacts:
+    paths:
+      - $TF_ROOT/terraform.tfstate
+
+# -----------------------------
+# Build and Push Docker Image
+# -----------------------------
+docker_build:
+  stage: build
+  image: docker:24.0.5
+  services:
+    - docker:dind
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" 
+    - docker build -t $DOCKER_IMAGE:latest ./flask
+    - docker push $DOCKER_IMAGE:latest
+
+# -----------------------------
+# Helm Deployment
+# -----------------------------
+helm_deploy:
+  stage: deploy
+  image:
+    name: alpine/helm:3.14.0
+    entrypoint: [""]
+  script:
+    - export KUBECONFIG=$TF_ROOT/kubeconfig
+    - helm upgrade --install flask-app $HELM_CHART --set image.repository=$DOCKER_IMAGE
+
+# -----------------------------
+# Optional Destroy (manual)
+# -----------------------------
+destroy:
+  stage: destroy
+  image: hashicorp/terraform:1.7.0
+  when: manual
+  script:
+    - cd $TF_ROOT
+    - terraform init
+    - terraform destroy -auto-approve
