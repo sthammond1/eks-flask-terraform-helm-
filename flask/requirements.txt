@@ -1,3 +1,2 @@
-cat <<EOF > requirements.txt
+
 flask==3.0.0
-EOF
